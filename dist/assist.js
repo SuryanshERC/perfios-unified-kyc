@@ -110,7 +110,7 @@
   const sharingLabel = document.createElement('span');
   const stopHelper = document.createElement('button');
   stopHelper.type = 'button';
-  stopHelper.textContent = 'Stop';
+  stopHelper.textContent = 'Stop agent';
   stopHelper.hidden = true;
   stopHelper.setAttribute('aria-label', 'Stop the agent seeing this page');
   const endSharing = document.createElement('button');
