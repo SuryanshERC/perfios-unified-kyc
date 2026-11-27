@@ -28,6 +28,9 @@
   const WORKER = 'https://cobrowse-do.harshkhandelwal8553.workers.dev';
   const TENANT = 'perfios';
   const SITE = 'perfios-unified-kyc';   // which published journey the assistant guides
+  /* Agent Assist (a human agent in CognifAI) runs on its own worker, so the live AI
+     journeys never share its code or state. Used ONLY for a human agent's link. */
+  const ASSIST_WORKER = 'https://cobrowse-do-assist.f20230233.workers.dev';
 
   /* Values from the agent's Deploy-with-code panel. `version` is pinned on purpose:
      Samvaad serves the older committed default when it is unset, which presents as a
@@ -71,7 +74,10 @@
   //
   // Either way `code` is what the assistant is given, and it is the only thing that
   // lets it see this screen.
-  const endpoint = endpointOverride() || WORKER;
+  const humanLinkParam = (() => {
+    try { return new URLSearchParams(location.search).get('assist') === 'human'; } catch { return false; }
+  })();
+  const endpoint = endpointOverride() || (humanLinkParam ? ASSIST_WORKER : WORKER);
   const initialReference = (() => {
     try {
       const value = new URLSearchParams(location.search).get('cb') || '';
@@ -83,7 +89,7 @@
      that agent, who asked them to open it. Even then only the SDK's own consent dialog
      appears; nothing is shared until they press Allow, and the voice bot never starts. */
   const humanLink = (() => {
-    try { return !!initialReference && new URLSearchParams(location.search).get('assist') === 'human'; } catch { return false; }
+    return !!initialReference && humanLinkParam;
   })();
   let helper = null;          // { name, org } while a human agent is on this session
   let botMode = 'bot';        // 'bot' | 'join' | 'takeover', set by the human agent
@@ -138,6 +144,9 @@
     const label = live ? 'End assistance' : phase === 'connecting' ? 'Cancel connecting assistance' : 'Talk to an assistant';
     btn.setAttribute('aria-label', label);
     btn.setAttribute('aria-pressed', String(live));
+    // On a human agent's link the customer is already on the phone with a person; the
+    // voice bot belongs to the other worker and could not see this session.
+    btn.hidden = humanLink;
     btn.title = label;
     errorNode.textContent = message;
     errorNode.hidden = !message;

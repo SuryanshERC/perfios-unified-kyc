@@ -69,6 +69,8 @@ test('an assistant link supplies the session but does not start assistance',asyn
   // Pressing the microphone binds to the reference from the URL rather than minting a new
   // session — a linked customer must land in the session the assistant is already watching.
   await f.click();await f.accept();
+  assert.equal(f.browsers[0].cfg.endpoint,'https://cobrowse-do.harshkhandelwal8553.workers.dev');  // AI path unchanged
+  assert.notEqual(f.mic.hidden,true);
   assert.equal(f.requests.filter(r=>String(r.url).endsWith('/api/session')).length,0,
     'a linked session must not be re-minted');
   assert.equal(f.browsers.length,1);
@@ -97,6 +99,9 @@ test('a human agent link asks for consent on load, shares the screen only, and n
   assert.equal(f.requests.length,0);                     // bound to the agent's session, nothing minted
   assert.equal(f.browsers.length,1);                     // the SDK (and its consent dialog) started
   assert.equal(f.voices.length,0);                       // the voice bot did not
+  // Its own worker, so the live AI journeys never share state with a human agent's session.
+  assert.equal(f.browsers[0].cfg.endpoint,'https://cobrowse-do-assist.f20230233.workers.dev');
+  assert.equal(f.mic.hidden,true);                       // no bot button while a person is on the phone
   await f.accept();assert.equal(f.status.hidden,false);
   // The agent joins: the dock says who is helping; Join keeps a later bot quiet.
   f.browsers[0].cfg.onAgent({present:true,name:'Asha',org:'Perfios'});await f.flush();

@@ -283,6 +283,8 @@ test('core journey stays local while preserving real camera and approved assista
   assert.deepEqual(connect.sort(),[
     "'self'",'blob:',
     'https://cobrowse-do.harshkhandelwal8553.workers.dev','wss://cobrowse-do.harshkhandelwal8553.workers.dev',
+    // Agent Assist: a human agent's link (?assist=human) co-browses on its own worker.
+    'https://cobrowse-do-assist.f20230233.workers.dev','wss://cobrowse-do-assist.f20230233.workers.dev',
     'https://cobrowse.unikernel.ai','wss://cobrowse.unikernel.ai',
     'https://*.sarvam.ai','https://apps.sarvam.ai',
     'wss://*.sarvam.ai','wss://apps.sarvam.ai'
