@@ -92,3 +92,23 @@ test('remote hangup, screen-end and page exit release both SDK lifecycles',async
     await f.flush();assert.doesNotMatch(f.mic.className,/is-live|is-busy/);assert.ok(f.voices[0].stops);assert.equal(f.status.hidden,true);
   }
 });
+test('a human agent link asks for consent on load, shares the screen only, and never starts the bot',async()=>{
+  const f=fixture({search:'?cb=linked_secret&assist=human'});await f.flush();
+  assert.equal(f.requests.length,0);                     // bound to the agent's session, nothing minted
+  assert.equal(f.browsers.length,1);                     // the SDK (and its consent dialog) started
+  assert.equal(f.voices.length,0);                       // the voice bot did not
+  await f.accept();assert.equal(f.status.hidden,false);
+  // The agent joins: the dock says who is helping; Join keeps a later bot quiet.
+  f.browsers[0].cfg.onAgent({present:true,name:'Asha',org:'Perfios'});await f.flush();
+  assert.match(f.status.children[0].textContent,/Asha from Perfios is helping you/);
+  assert.equal(f.status.children[2].hidden,false);       // Stop (just the agent) is offered
+  f.browsers[0].cfg.onAgent({present:false});await f.flush();
+  assert.equal(f.status.children[2].hidden,true);
+  assert.equal(f.voices.length,0);
+});
+test('Take over mutes the bot on this device; handing back unmutes it',async()=>{
+  const f=fixture();await f.click();await f.accept();await f.connected();
+  const v=f.voices[0];let muted=0,unmuted=0;v.mute=()=>muted++;v.unmute=()=>unmuted++;
+  f.browsers[0].cfg.onControl({mode:'takeover'});assert.equal(muted,1);
+  f.browsers[0].cfg.onControl({mode:'bot'});assert.equal(unmuted,1);
+});

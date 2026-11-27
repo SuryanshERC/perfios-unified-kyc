@@ -78,6 +78,16 @@
       return /^[A-Za-z0-9_-]{4,64}$/.test(value) ? value : '';
     } catch { return ''; }
   })();
+  /* AGENT ASSIST. A link a human agent sent from CognifAI (`?cb=<code>&assist=human`)
+     is the one exception to "nothing starts on load": the customer is on the phone with
+     that agent, who asked them to open it. Even then only the SDK's own consent dialog
+     appears; nothing is shared until they press Allow, and the voice bot never starts. */
+  const humanLink = (() => {
+    try { return !!initialReference && new URLSearchParams(location.search).get('assist') === 'human'; } catch { return false; }
+  })();
+  let helper = null;          // { name, org } while a human agent is on this session
+  let botMode = 'bot';        // 'bot' | 'join' | 'takeover', set by the human agent
+  let botAudio = null;        // the voice SDK's audio interface, to silence its playback
   let code = initialReference;
   let browse = null;
   let browseReady = null;
@@ -98,11 +108,16 @@
   sharingNode.className = 'assist__status';
   sharingNode.hidden = true;
   const sharingLabel = document.createElement('span');
+  const stopHelper = document.createElement('button');
+  stopHelper.type = 'button';
+  stopHelper.textContent = 'Stop';
+  stopHelper.hidden = true;
+  stopHelper.setAttribute('aria-label', 'Stop the agent seeing this page');
   const endSharing = document.createElement('button');
   endSharing.type = 'button';
   endSharing.textContent = 'End';
   endSharing.setAttribute('aria-label', 'End guided assistance');
-  sharingNode.append(sharingLabel, endSharing);
+  sharingNode.append(sharingLabel, endSharing, stopHelper);
   const errorNode = document.createElement('p');
   errorNode.className = 'assist__error';
   errorNode.setAttribute('role', 'status');
@@ -127,7 +142,10 @@
     errorNode.textContent = message;
     errorNode.hidden = !message;
     sharingNode.hidden = !sharing || !!message;
-    sharingLabel.textContent = reconnecting ? 'Reconnecting guided assistance…' : 'Guided assistance active';
+    sharingLabel.textContent = reconnecting ? 'Reconnecting guided assistance…'
+      : helper ? `${helper.name}${helper.org ? ' from ' + helper.org : ''} is helping you`
+      : 'Guided assistance active';
+    stopHelper.hidden = !helper || reconnecting;
     document.documentElement.classList.toggle('is-guided', live);
   }
 
@@ -175,6 +193,9 @@
     code = '';
     sharing = false;
     reconnecting = false;
+    helper = null;
+    botMode = 'bot';
+    botAudio = null;
     phase = 'idle';
     requestController?.abort();
     requestController = null;
@@ -223,6 +244,19 @@
       ui: { indicator: 'custom' },
       onSessionStart: active,
       onSessionRecovered: active,
+      // Agent Assist: say who is helping, and keep the voice bot quiet or muted while a
+      // person talks. Enforced HERE, on the customer's device, not by asking the bot.
+      onAgent(p) {
+        if (attempt !== browseGeneration) return;
+        helper = p?.present ? { name: p.name || 'An agent', org: p.org || '' } : null;
+        if (!helper) { botMode = 'bot'; applyBotMode(); }
+        paint();
+      },
+      onControl(c) {
+        if (attempt !== browseGeneration) return;
+        botMode = c?.mode === 'join' || c?.mode === 'takeover' ? c.mode : 'bot';
+        applyBotMode();
+      },
       onSessionDegraded() {
         if (attempt !== browseGeneration) return;
         reconnecting = true;
@@ -254,6 +288,35 @@
       if (attempt === browseGeneration) rejectBrowse?.(new Error('Screen assistance could not connect. Please try again.'));
     });
     return connectionReady;
+  }
+
+  /* join     = the bot hears silence, so it stays quiet; the person talks on the phone.
+     takeover = also stop and silence anything the bot is saying.
+     bot      = hand back: the bot hears and speaks again. */
+  function applyBotMode() {
+    const voice = agent;
+    if (!voice) return;
+    try {
+      if (botMode === 'bot') { voice.unmute?.(); botAudio?.setOutputGain?.(1); }
+      else {
+        voice.mute?.();
+        if (botMode === 'takeover') { botAudio?.interrupt?.(); botAudio?.setOutputGain?.(0); }
+        else botAudio?.setOutputGain?.(1);
+      }
+    } catch { /* a voice SDK without these controls: the agent is told it is not enforced */ }
+  }
+
+  /* Agent Assist: let the human agent read the conversation. Text only. */
+  function relayTurn(who, message) {
+    try {
+      const text = typeof message === 'string' ? message
+        : String(message?.text ?? message?.content ?? message?.transcript ?? message?.message ?? '');
+      if (text.trim()) browse?.relay?.({ t: 'transcript', who, text });
+    } catch { /* never let the transcript cost the call */ }
+  }
+  function whoSaid(message) {
+    const r = String(message?.role ?? message?.origin ?? message?.speaker ?? '').toLowerCase();
+    return /user|client|customer|human/.test(r) ? 'customer' : 'bot';
   }
 
   async function openSession(signal) {
@@ -298,9 +361,10 @@
       const connected = new Promise((resolve, reject) => { acknowledge = resolve; rejectVoice = reject; });
       connected.catch(() => {});
       const isCurrent = () => attempt === generation && agent === conversation;
+      botAudio = new window.SarvamConvAI.BrowserAudioInterface();
       conversation = new window.SarvamConvAI.ConversationAgent({
         apiKey: '',
-        audioInterface: new window.SarvamConvAI.BrowserAudioInterface(),
+        audioInterface: botAudio,
         baseUrl: `${WORKER}/api/sarvam/`,
         platform: 'browser',
         customHeaders: {
@@ -320,6 +384,8 @@
           output_sample_rate: 16000,
           agent_variables: { cobrowse_code: screenCode }
         },
+        transcriptCallback(message) { if (isCurrent()) relayTurn(whoSaid(message), message); },
+        textCallback(message) { if (isCurrent()) relayTurn('bot', message); },
         stateCallback(next) {
           if (!isCurrent()) return;
           if (['connected', 'listening', 'speaking'].includes(next)) acknowledge();
@@ -356,6 +422,7 @@
       await deadline(Promise.all([started, acknowledged]), 20000, 'Could not reach the assistant. Tap the microphone to try again.');
       if (!isCurrent()) { await releaseVoice(conversation); return; }
       phase = 'live';
+      applyBotMode();   // a human may already have taken over before the bot connected
       paint();
     } catch (error) {
       if (attempt !== generation) return;
@@ -429,6 +496,7 @@
     else { unlockAudio(); const mic = primeMicrophone(); void start(mic); }
   });
   endSharing.addEventListener('click', () => { void stop(); });
+  stopHelper.addEventListener('click', () => { try { browse?.stopAgent?.(); } catch {} helper = null; botMode = 'bot'; applyBotMode(); paint(); });
   window.addEventListener('pagehide', () => { void stop(); });
 
   paint();
@@ -439,7 +507,12 @@
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(measureDock).observe(dock);
   else window.addEventListener('resize', measureDock);
 
-  /* Deliberately nothing here. Arriving on an assistant's ?cb= link supplies the
+  // A human agent's link: ask for consent now, connect co-browse only (see humanLink).
+  if (humanLink) {
+    startCoBrowse(initialReference).catch(error => { if (!sharing) paint(String(error?.message || '')); });
+  }
+
+  /* Deliberately nothing else here. Arriving on an assistant's ?cb= link supplies the
      session reference but does NOT start assistance: the customer presses the
      microphone first, so no page ever begins highlighting itself unprompted. The
      reference is still honoured — openSession() binds to it instead of minting. */
