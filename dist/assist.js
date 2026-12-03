@@ -190,6 +190,7 @@
   }
 
   async function stop(message = '') {
+    try { window.AssistMirror?.stop(); window.AssistWebCall?.close(); } catch { /* best effort */ }
     // Invalidate callbacks before ending either SDK: teardown itself can emit end
     // events, and an old microphone permission prompt can finish after a retry.
     generation++;
@@ -239,6 +240,8 @@
       code = String(info?.id || reference);
       paint();
       resolveReady(code.split('_')[0]);
+      // A human agent's link: the customer can call that agent from the pill (webcall.js).
+      if (humanLink) window.AssistWebCall?.ready({ code: code.split('_')[0] });
     };
     Promise.resolve().then(() => {
       if (attempt !== browseGeneration) return null;
@@ -258,13 +261,17 @@
       onAgent(p) {
         if (attempt !== browseGeneration) return;
         helper = p?.present ? { name: p.name || 'An agent', org: p.org || '' } : null;
-        if (!helper) { botMode = 'bot'; applyBotMode(); }
+        if (!helper) { botMode = 'bot'; applyBotMode(); window.AssistWebCall?.hangup(); }
+        // Real-page mirror (mirror.js): asks the customer once the agent opens the view.
+        window.AssistMirror?.onAgent(!!helper, { code, agent: helper });
         paint();
       },
       onControl(c) {
         if (attempt !== browseGeneration) return;
         botMode = c?.mode === 'join' || c?.mode === 'takeover' ? c.mode : 'bot';
         applyBotMode();
+        // Browser call (webcall.js): Join / Take over rings this page; handing back ends it.
+        window.AssistWebCall?.onMode(botMode, { code, agent: helper || (c?.name ? { name: c.name, org: c.org || '' } : null) });
       },
       onSessionDegraded() {
         if (attempt !== browseGeneration) return;

@@ -14,9 +14,15 @@
   <!-- Guided assistance. Both vendor bundles are local files, so script-src stays 'self';
        refresh them with `npm run build:vendor`. assist.js is inert until the customer
        either arrives on an assistant's ?cb= link or presses the help button. -->
-  <script src="./vendor/cobrowse.js?v=20261201" defer></script>
+  <script src="./vendor/cobrowse.js?v=20261203" defer></script>
   <script src="./vendor/sarvam.js?v=20261201" defer></script>
-  <script src="./assist.js?v=20261201" defer></script>
+  <script src="./assist.js?v=20261203" defer></script>
+  <!-- The customer's floating assistance pill: call, video and page-sharing consent live in it. -->
+  <script src="./pill.js?v=20261203" defer></script>
+  <!-- Live Assist browser call. livekit-client is loaded only when the customer answers. -->
+  <script src="./webcall.js?v=20261203" defer></script>
+  <!-- Live Assist real-page mirror: masked in the browser, asks first. -->
+  <script src="./mirror.js?v=20261203" defer></script>
 </head>
 <body>
   <div class="application" id="application">
